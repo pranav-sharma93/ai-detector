@@ -1,0 +1,6 @@
+crewai
+langchain-groq
+streamlit
+python-dotenv
+beautifulsoup4
+requests
