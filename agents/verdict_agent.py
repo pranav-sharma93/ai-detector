@@ -1,17 +1,41 @@
-from crewai import Agent, Task
+from crewai import Agent, LLM
+import os
+from dotenv import load_dotenv
 
-def get_verdict_agent_and_task(llm):
-    agent = Agent(
-        role="Verdict Aggregator",
-        goal="Synthesize findings from text, URL, and image agents to provide a final verdict.",
-        backstory="The lead investigator who reviews all evidence to make the final call.",
+load_dotenv()
+
+def create_verdict_agent():
+    llm = LLM(
+        model="groq/llama-3.3-70b-versatile",
+        api_key=os.getenv("GROQ_API_KEY"),
+        temperature=0.1
+    )
+
+    return Agent(
+        role="Final Verdict Analyst",
+        goal="Combine all analysis reports and deliver one clear final verdict.",
+        backstory="""You are a senior intelligence analyst who takes complex 
+        reports from multiple specialists and turns them into clear, simple 
+        verdicts that anyone can understand. You are concise and always 
+        give practical advice.""",
+        llm=llm,
         verbose=True,
-        allow_delegation=False,
-        llm=llm
+        allow_delegation=False
     )
-    task = Task(
-        description="Review all previous agent reports. Provide a final verdict, a Confidence Score (0-100%, where 100% means definitely fake), and a 3-sentence explanation.",
-        agent=agent,
-        expected_output="Final Verdict, Confidence Score, and Explanation."
-    )
-    return agent, task
+
+FINAL_VERDICT_PROMPT = """
+You have received the following analysis report:
+
+TEXT ANALYSIS:
+{text_report}
+
+Based on the above, provide a FINAL VERDICT in EXACTLY this format:
+---
+FINAL_VERDICT: [FAKE / MISLEADING / PARTIALLY TRUE / CREDIBLE]
+CONFIDENCE: [0-100%]
+SUMMARY: [2-3 simple sentences anyone can understand]
+KEY_EVIDENCE: [Top 3 evidence points]
+DANGER_LEVEL: [LOW / MEDIUM / HIGH]
+WHAT_TO_DO: [Simple practical advice for the user]
+---
+"""

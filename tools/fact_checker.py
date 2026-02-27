@@ -1,23 +1,33 @@
 import requests
 import os
-from langchain.tools import tool
+from dotenv import load_dotenv
 
-@tool("Google Fact Check Tool")
-def fact_check(query: str) -> str:
-    """Queries the Google Fact Check API to find known fact-checks for a specific claim."""
-    api_key = os.getenv("GOOGLE_API_KEY")
-    if not api_key:
-        return "Fact Check API key missing. Rely on logical analysis instead."
-    
-    url = f"https://factchecktools.googleapis.com/v1alpha1/claims:search?query={query}&key={api_key}"
+load_dotenv()
+
+GOOGLE_FACT_CHECK_KEY = os.getenv("GOOGLE_FACT_CHECK_API_KEY")
+
+def fact_check_claim(claim: str) -> dict:
+    url = "https://factchecktools.googleapis.com/v1alpha1/claims:search"
+    params = {
+        "query": claim,
+        "key": GOOGLE_FACT_CHECK_KEY,
+        "languageCode": "en"
+    }
     try:
-        response = requests.get(url).json()
-        if 'claims' in response:
-            results = []
-            for claim in response['claims'][:2]: # Get top 2 results to save tokens
-                review = claim['claimReview'][0]
-                results.append(f"Claim: {claim['text']} | Rating: {review['textualRating']}")
-            return " | ".join(results)
-        return "No known fact checks found for this claim."
+        response = requests.get(url, params=params, timeout=10)
+        data = response.json()
+        claims = data.get("claims", [])
+
+        results = []
+        for c in claims[:3]:
+            review = c.get("claimReview", [{}])[0]
+            results.append({
+                "claim": c.get("text", ""),
+                "rating": review.get("textualRating", "Unknown"),
+                "source": review.get("publisher", {}).get("name", "Unknown"),
+                "url": review.get("url", "")
+            })
+        return {"found": len(results) > 0, "results": results}
+
     except Exception as e:
-        return f"Error connecting to Fact Check API: {str(e)}"
+        return {"found": False, "error": str(e)}
