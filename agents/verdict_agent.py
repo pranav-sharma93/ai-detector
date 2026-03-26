@@ -1,41 +1,21 @@
-from crewai import Agent, LLM
-import os
-from dotenv import load_dotenv
+from crewai import Agent, Task
 
-load_dotenv()
-
-def create_verdict_agent():
-    llm = LLM(
-        model="groq/llama-3.3-70b-versatile",
-        api_key=os.getenv("GROQ_API_KEY"),
-        temperature=0.1
-    )
-
-    return Agent(
-        role="Final Verdict Analyst",
-        goal="Combine all analysis reports and deliver one clear final verdict.",
-        backstory="""You are a senior intelligence analyst who takes complex 
-        reports from multiple specialists and turns them into clear, simple 
-        verdicts that anyone can understand. You are concise and always 
-        give practical advice.""",
-        llm=llm,
+def get_verdict_agent_and_task(llm):
+    agent = Agent(
+        role="Certificate Authentication Authority",
+        goal="Combine all analysis reports and deliver one clear final verdict on document authenticity.",
+        backstory="""You are a senior authentication officer who takes complex 
+        forensic reports from multiple specialists and turns them into a definitive 
+        ruling on a document's legitimacy. You are concise, precise, and authoritative.""",
         verbose=True,
-        allow_delegation=False
+        allow_delegation=False,
+        llm=llm
     )
-
-FINAL_VERDICT_PROMPT = """
-You have received the following analysis report:
-
-TEXT ANALYSIS:
-{text_report}
-
-Based on the above, provide a FINAL VERDICT in EXACTLY this format:
----
-FINAL_VERDICT: [FAKE / MISLEADING / PARTIALLY TRUE / CREDIBLE]
-CONFIDENCE: [0-100%]
-SUMMARY: [2-3 simple sentences anyone can understand]
-KEY_EVIDENCE: [Top 3 evidence points]
-DANGER_LEVEL: [LOW / MEDIUM / HIGH]
-WHAT_TO_DO: [Simple practical advice for the user]
----
-"""
+    
+    task = Task(
+        description="Review all the findings from the previous specialist agents regarding the certificate. Provide a final verdict on whether the document is GENUINE, SUSPICIOUS, or FAKE.",
+        agent=agent,
+        expected_output="A final structured verdict starting with 'VERDICT: [GENUINE|SUSPICIOUS|FAKE]' followed by CONFIDENCE level, SUMMARY of anomalies, and RECOMMENDED ACTION."
+    )
+    
+    return agent, task

@@ -1,5 +1,5 @@
 from crewai import Crew, Process
-from langchain_groq import ChatGroq
+import os
 from utils.config import GROQ_API_KEY
 from agents.text_agent import get_text_agent_and_task
 from agents.url_agent import get_url_agent_and_task
@@ -7,12 +7,15 @@ from agents.image_agent import get_image_agent_and_task
 from agents.verdict_agent import get_verdict_agent_and_task
 
 def run_misinfo_crew(text=None, url=None, image_path=None):
-    # Initialize the LLM (Mixtral is incredibly fast and free on Groq)
-    llm = ChatGroq(
-        temperature=0.1, 
-        groq_api_key=GROQ_API_KEY, 
-        model_name="mixtral-8x7b-32768"
-    )
+    # Route ALL CrewAI default LLM calls (OpenAI) to Groq's highly compatible API
+    key = os.getenv("GROQ_API_KEY") or GROQ_API_KEY
+    os.environ["OPENAI_API_BASE"] = "https://api.groq.com/openai/v1"
+    os.environ["OPENAI_MODEL_NAME"] = "llama-3.3-70b-versatile"
+    os.environ["OPENAI_API_KEY"] = key
+    
+    # We no longer need to explicitly pass 'llm' to agents since the default is now Groq.
+    # But passing None or skipping it works too. For safety, we keep llm=None in our params or set it appropriately.
+    llm = None
 
     agents = []
     tasks = []

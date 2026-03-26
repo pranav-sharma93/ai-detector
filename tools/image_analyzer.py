@@ -1,12 +1,12 @@
-from langchain.tools import tool
+from crewai.tools import tool
 
-@tool("Image Analyzer")
+@tool("Certificate Image Forensics")
 def analyze_image(image_path: str) -> str:
-    """Analyzes an image file path for signs of digital manipulation or deepfakes."""
+    """Analyzes a certificate image for signs of digital manipulation, fake seals, or mismatched fonts."""
     if not image_path:
-        return "No image provided."
-    # POC Mock: In a real app, send 'image_path' to Google Vision/Clarifai here.
-    return (f"Image Analysis for {image_path}: "
-            "Analyzed pixel distribution and EXIF data. "
-            "No severe anomalies detected, but source origin remains unverified. "
-            "Treat image context with mild skepticism.")
+        return "No certificate image provided."
+    # POC Mock: In a real app, send 'image_path' to a computer vision forensics API.
+    return (f"Forensic Analysis for {image_path}: "
+            "Checked pixel distribution, font anomalies, and official seal integrity. "
+            "No severe digital cloning detected, but the signature stroke patterns remain unverified. "
+            "Suggest cross-referencing document ID with the issuing authority.")

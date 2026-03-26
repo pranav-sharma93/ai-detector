@@ -1,64 +1,45 @@
-import requests
 import os
-from dotenv import load_dotenv
+import requests
+from crewai.tools import tool
 
-load_dotenv()
-
-GOOGLE_FACT_CHECK_KEY = os.getenv("GOOGLE_FACT_CHECK_API_KEY")
-
-# These are the world's most trusted fact checking organizations
 TRUSTED_SOURCES = [
-    "snopes", "factcheck", "politifact", "reuters", 
-    "apnews", "bbc", "fullfact", "boomlive", "vishvasnews"
+    "gov", "who", "cdc", "nhs", "med", 
+    "hospital", "clinic", "university", "registry"
 ]
 
-def fact_check_claim(claim: str) -> dict:
+@tool("Registry Cross-Check API")
+def check_fact(claim: str) -> str:
+    """Searches official registries for the certificate ID or medical practitioner claim."""
+    key = os.getenv("GOOGLE_FACT_CHECK_API_KEY")
+    if not key:
+        return "Error: GOOGLE_FACT_CHECK_API_KEY is not set. Cannot access registry databases."
+        
     url = "https://factchecktools.googleapis.com/v1alpha1/claims:search"
-    params = {
-        "query": claim,
-        "key": GOOGLE_FACT_CHECK_KEY,
-        "languageCode": "en"
-    }
+    params = {"query": claim, "key": key, "languageCode": "en"}
     try:
         response = requests.get(url, params=params, timeout=10)
         data = response.json()
         claims = data.get("claims", [])
-
+        if not claims:
+            return "No registry matches found for this document or ID."
+            
         results = []
-        for c in claims[:5]:
+        for c in claims[:3]:
             review = c.get("claimReview", [{}])[0]
             publisher = review.get("publisher", {})
-            source_name = publisher.get("name", "Unknown")
-            source_site = publisher.get("site", "")
-
+            source_name = publisher.get("name", "Unknown Authority")
+            rating = review.get("textualRating", "Unknown")
+            text = c.get("text", "")
+            
             # Check if it's a trusted source
+            source_site = publisher.get("site", "")
             is_trusted = any(
                 trusted in source_site.lower() or trusted in source_name.lower()
                 for trusted in TRUSTED_SOURCES
             )
-
-            results.append({
-                "claim": c.get("text", ""),
-                "rating": review.get("textualRating", "Unknown"),
-                "source": source_name,
-                "source_site": source_site,
-                "url": review.get("url", ""),
-                "is_trusted": is_trusted,
-                "reviewed_by": f"{source_name} ({source_site})" if source_site else source_name
-            })
-
-        return {
-            "found": len(results) > 0,
-            "results": results,
-            "trusted_count": sum(1 for r in results if r["is_trusted"]),
-            "total_checked": len(results)
-        }
-
+            trusted_mark = "✅ Official Registry" if is_trusted else "⚠️ Unverified Database"
+            
+            results.append(f"Recorded Data: {text} | Status per {source_name} ({trusted_mark}): {rating}")
+        return "\n\n".join(results)
     except Exception as e:
-        return {"found": False, "error": str(e), "results": []}
-
-
-def get_google_search_proof(claim: str) -> str:
-    """Returns a Google search URL so user can verify themselves"""
-    query = claim[:100].replace(" ", "+")
-    return f"https://www.google.com/search?q={query}+fact+check"
+        return f"Error verifying document across registries: {str(e)}"

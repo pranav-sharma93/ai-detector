@@ -1,93 +1,111 @@
-import requests
+import streamlit as st
 import os
+import tempfile
 from dotenv import load_dotenv
+
+# Disable CrewAI telemetry to prevent the "signal only works in main thread" error in Streamlit
+os.environ["CREWAI_TELEMETRY_OPT_OUT"] = "true"
 
 load_dotenv()
 
-GOOGLE_FACT_CHECK_KEY = os.getenv("GOOGLE_FACT_CHECK_API_KEY")
+st.set_page_config(
+    page_title="Certificate Verification System",
+    page_icon="🕵️",
+    layout="wide"
+)
 
-# World's most trusted fact checking organizations
-TRUSTED_SOURCES = [
-    "snopes", "factcheck", "politifact", "reuters",
-    "apnews", "bbc", "fullfact", "boomlive", "vishvasnews",
-    "altnews", "thequint", "indiatoday", "thelogicalindian"
-]
+st.title("🕵️ Medical & Government Certificate Verification")
+st.markdown("Automated Digital Forensics for Verifying Medical, Academic, and Government Certificates.")
 
+# ---- Sidebar for Configuration ----
+with st.sidebar:
+    st.header("⚙️ Configuration")
+    
+    # Check if keys exist in environment
+    env_groq = os.getenv("GROQ_API_KEY", "")
+    env_google = os.getenv("GOOGLE_FACT_CHECK_API_KEY", "")
+    
+    groq_api_key = st.text_input("Groq API Key (Mixtral 8x7B)", type="password", value=env_groq, help="Required for the CrewAI LLM Agents.")
+    google_api_key = st.text_input("Google Fact Check API Key", type="password", value=env_google, help="Required for fact checking against trusted sources.")
+    
+    if groq_api_key:
+        os.environ["GROQ_API_KEY"] = groq_api_key
+    if google_api_key:
+        os.environ["GOOGLE_FACT_CHECK_API_KEY"] = google_api_key
+        # Also set the legacy var if needed
+        os.environ["GOOGLE_API_KEY"] = google_api_key
 
-def fact_check_claim(claim: str) -> dict:
-    """
-    Calls Google Fact Check API to verify a claim.
-    Returns list of fact checks from trusted sources.
-    """
-    url = "https://factchecktools.googleapis.com/v1alpha1/claims:search"
-    params = {
-        "query": claim,
-        "key": GOOGLE_FACT_CHECK_KEY,
-        "languageCode": "en"
-    }
-    try:
-        response = requests.get(url, params=params, timeout=10)
-        data = response.json()
-        claims = data.get("claims", [])
+    st.markdown("---")
+    st.info("Don't have API keys? You can get a free Groq API key from [groq.com](https://console.groq.com/) and Google API key from [Google Cloud Console](https://console.cloud.google.com/).")
 
-        results = []
-        for c in claims[:5]:
-            review = c.get("claimReview", [{}])[0]
-            publisher = review.get("publisher", {})
-            source_name = publisher.get("name", "Unknown")
-            source_site = publisher.get("site", "")
+# Stop execution if Groq key isn't provided
+if not os.environ.get("GROQ_API_KEY"):
+    st.warning("⚠️ Please provide your Groq API Key in the sidebar to run the agents. The application cannot proceed without it.")
+    st.stop()
 
-            # Check if it's a trusted source
-            is_trusted = any(
-                trusted in source_site.lower() or trusted in source_name.lower()
-                for trusted in TRUSTED_SOURCES
-            )
+# Safe lazy import so config.py doesn't crash on load if keys weren't in .env
+from agents.orchestrator import run_misinfo_crew
 
-            results.append({
-                "claim": c.get("text", ""),
-                "rating": review.get("textualRating", "Unknown"),
-                "source": source_name,
-                "source_site": source_site,
-                "url": review.get("url", ""),
-                "is_trusted": is_trusted,
-                "reviewed_by": f"{source_name} ({source_site})" if source_site else source_name
-            })
+# ---- Main Content ----
+tab1, tab2, tab3 = st.tabs(["📝 Certificate Details", "🔗 Verify Registry URL", "🖼️ Upload Certificate Image"])
 
-        return {
-            "found": len(results) > 0,
-            "results": results,
-            "trusted_count": sum(1 for r in results if r["is_trusted"]),
-            "total_checked": len(results)
-        }
+with tab1:
+    st.subheader("Analyze Certificate Details")
+    text_input = st.text_area("Enter the certificate body text, ID number, or issuing authority to verify:", height=150)
+    
+    if st.button("Verify Details"):
+        if not text_input.strip():
+            st.error("Please enter some text to verify.")
+        else:
+            with st.spinner("Agents are analyzing the certificate data... This usually takes ~15-30 seconds."):
+                try:
+                    result = run_misinfo_crew(text=text_input)
+                    st.success("Analysis Complete!")
+                    st.markdown("### Agent Verdict")
+                    st.info(result)
+                except Exception as e:
+                    st.error(f"An error occurred: {str(e)}")
 
-    except Exception as e:
-        return {
-            "found": False,
-            "error": str(e),
-            "results": [],
-            "trusted_count": 0,
-            "total_checked": 0
-        }
+with tab2:
+    st.subheader("Check Official Registry")
+    url_input = st.text_input("Paste a URL to the official hospital or government registry:")
+    
+    if st.button("Verify Registry"):
+        if not url_input.strip():
+            st.error("Please enter a valid URL.")
+        else:
+            with st.spinner("Scraping and cross-referencing registry database..."):
+                try:
+                    result = run_misinfo_crew(url=url_input)
+                    st.success("Analysis Complete!")
+                    st.markdown("### Agent Verdict")
+                    st.info(result)
+                except Exception as e:
+                    st.error(f"An error occurred: {str(e)}")
 
-
-def get_google_search_proof(claim: str) -> str:
-    """
-    Returns a Google search URL so user can verify themselves.
-    """
-    query = claim[:100].replace(" ", "+")
-    return f"https://www.google.com/search?q={query}+fact+check"
-
-
-def get_verification_links(search_text: str) -> dict:
-    """
-    Returns direct verification links for all major fact checking sites.
-    """
-    query = search_text[:80].replace(" ", "+")
-    return {
-        "google_fact_check": f"https://www.google.com/search?q={query}+fact+check",
-        "snopes": f"https://www.snopes.com/?s={query}",
-        "factcheck_org": f"https://www.factcheck.org/?s={query}",
-        "politifact": f"https://www.politifact.com/search/?q={query}",
-        "reuters": "https://www.reuters.com/fact-check/",
-        "ap_fact_check": "https://apnews.com/hub/ap-fact-check"
-    }
+with tab3:
+    st.subheader("Document Image Forensics")
+    st.markdown("Upload a certificate scan to check for forged seals, altered dates, or mismatched fonts.")
+    uploaded_file = st.file_uploader("Upload Image (JPG, PNG)", type=["jpg", "jpeg", "png"])
+    
+    if st.button("Analyze Image"):
+        if uploaded_file is None:
+            st.error("Please upload an image first.")
+        else:
+            with st.spinner("Forensic agents are examining the image..."):
+                # Save uploaded file temporarily for the agent to access
+                try:
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp_file:
+                        tmp_file.write(uploaded_file.getvalue())
+                        # Replace backslashes with forward slashes to prevent JSON escape errors in Groq LLM tool calls
+                        temp_path = tmp_file.name.replace("\\", "/")
+                        
+                    result = run_misinfo_crew(image_path=temp_path)
+                    st.success("Analysis Complete!")
+                    st.markdown("### Agent Verdict")
+                    st.info(result)
+                    
+                    # Cleanup after execution
+                    os.unlink(temp_path)
+                except Exception as e:
+                    st.error(f"An error occurred: {str(e)}")
